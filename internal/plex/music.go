@@ -185,13 +185,15 @@ func (c *Client) Thumbnail(ctx context.Context, thumb string, pixels int) ([]byt
 	if !validArtworkPath(thumb) {
 		return nil, errors.New("untrusted artwork URL")
 	}
-	if pixels != 64 && pixels != 256 {
+	if pixels != 64 && pixels != 128 && pixels != 256 {
 		return nil, errors.New("unsupported artwork size")
 	}
 	params := url.Values{}
 	params.Set("width", strconv.Itoa(pixels))
 	params.Set("height", strconv.Itoa(pixels))
-	params.Set("minSize", "1")
+	if pixels != 128 {
+		params.Set("minSize", "1")
+	}
 	params.Set("upscale", "0")
 	params.Set("format", "jpeg")
 	params.Set("url", thumb)

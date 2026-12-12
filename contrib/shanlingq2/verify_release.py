@@ -80,5 +80,5 @@ def check(path):
 
 if __name__ == "__main__":
     if len(sys.argv) != 2:
-        raise SystemExit("usage: verify_release.py dist/q2-plex-v1.0.2.zip")
+        raise SystemExit("usage: verify_release.py dist/q2-plex-v1.1.0.zip")
     check(pathlib.Path(sys.argv[1]))

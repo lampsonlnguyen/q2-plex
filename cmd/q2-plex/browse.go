@@ -210,3 +210,32 @@ func (a *app) playPlaylist(ctx context.Context, id, selected string) q2spot.Repl
 	}
 	return q2spot.Reply{Message: "Playing " + cleanField(tracks[start].Title)}
 }
+
+// The firmware appends at most ten replies. Cover Flow excludes the synthetic
+// More row, so use real page rows to move between windows at the same depth.
+func (a *app) browseLayout(r *q2spot.Reply, op string, off, count int) {
+	var size, pages int
+	switch {
+	case op == "artists" && a.caps["pages"]:
+		r.Message = "pages"
+		size, pages = plex.ArtistPageSize, 10
+	case (op == "albums" || op == "artist") && a.caps["covers"]:
+		r.Message = "covers"
+		// Keep one window of art within the 100-entry thumbnail cache.
+		size, pages = plex.AlbumPageSize, 3
+	default:
+		return
+	}
+	if !a.caps["window"] {
+		return
+	}
+	span := size * pages
+	if off > 0 && off%span == 0 {
+		prev := q2spot.Row{Kind: "page", URI: "prev", Title: "Previous page", Context: strconv.Itoa(off - span)}
+		r.Rows = append([]q2spot.Row{prev}, r.Rows...)
+	}
+	if r.Cursor != "" && (off%span+count >= span || count < size) {
+		r.Rows = append(r.Rows, q2spot.Row{Kind: "page", URI: "next", Title: "Next page", Context: r.Cursor})
+		r.Cursor = ""
+	}
+}

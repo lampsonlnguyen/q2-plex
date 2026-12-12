@@ -15,7 +15,7 @@ import (
 	"github.com/lampsonlnguyen/q2-plex/internal/q2spot"
 )
 
-// Q2 Pod's art extension reads 64px JPEGs from /tmp/q2-plex.art/<FNV32a>.jpg.
+// Q2 Pod's art extension reads JPEGs from /tmp/q2-plex.art/<FNV32a>.jpg.
 // File names are based on the unescaped Q2SPOT URI + TAB + context.
 type artworkJob struct {
 	row    q2spot.Row
@@ -24,27 +24,28 @@ type artworkJob struct {
 type artFetch struct {
 	key, thumb string
 	client     *plex.Client
+	done       chan struct{}
+	pixels     int
 }
 type artworkCache struct {
 	dir     string
 	mu      sync.Mutex
-	pending map[string]bool
+	pending map[string]chan struct{}
 	failed  map[string]time.Time
 	jobs    chan artFetch
 	enabled bool
+	covers  bool
 }
 
 const artEntries = 100
 const artBudgetBytes = 3 << 20
 
-func newArtworkCache(dir string) (*artworkCache, error) {
+func newArtworkCache(dir string, caps map[string]bool) (*artworkCache, error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
-	caps, _ := os.ReadFile("/tmp/q2-addon.caps")
-	// Old firmware has no art extension. Avoid unnecessary network requests.
-	enabled := strings.Contains(" "+string(caps)+" ", " art ")
-	a := &artworkCache{dir: dir, enabled: enabled, pending: map[string]bool{}, failed: map[string]time.Time{}, jobs: make(chan artFetch, 16)}
+	enabled := caps["art"] || caps["covers"]
+	a := &artworkCache{dir: dir, enabled: enabled, covers: caps["covers"], pending: map[string]chan struct{}{}, failed: map[string]time.Time{}, jobs: make(chan artFetch, 3*plex.AlbumPageSize)}
 	if enabled {
 		// A single worker avoids concurrent image transcodes and radio wakeups.
 		go a.worker()
@@ -60,7 +61,7 @@ func (a *artworkCache) path(key string) string { return filepath.Join(a.dir, key
 func (a *artworkCache) worker() {
 	for job := range a.jobs {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		raw, err := job.client.Thumbnail(ctx, job.thumb, 64)
+		raw, err := job.client.Thumbnail(ctx, job.thumb, job.pixels)
 		cancel()
 		if err == nil {
 			path := a.path(job.key)
@@ -75,6 +76,7 @@ func (a *artworkCache) worker() {
 		}
 		a.mu.Lock()
 		delete(a.pending, job.key)
+		close(job.done)
 		if err != nil {
 			a.failed[job.key] = time.Now().Add(time.Minute)
 		} else {
@@ -90,8 +92,13 @@ func (a *artworkCache) decorate(client *plex.Client, r q2spot.Reply, requests []
 	if a == nil || !a.enabled {
 		return r
 	}
-	waiting := false
+	var waiting chan struct{}
 	for _, req := range requests {
+		// Auto-paging can send hundreds of artist portraits at once. Leave
+		// the worker available for the album selected immediately afterwards.
+		if r.Message == "pages" && len(a.jobs) >= 6 {
+			break
+		}
 		if req.source == "" {
 			continue
 		}
@@ -104,8 +111,8 @@ func (a *artworkCache) decorate(client *plex.Client, r q2spot.Reply, requests []
 			a.mu.Unlock()
 			continue
 		}
-		if a.pending[key] {
-			waiting = true
+		if pending := a.pending[key]; pending != nil {
+			waiting = pending
 			a.mu.Unlock()
 			continue
 		}
@@ -122,17 +129,30 @@ func (a *artworkCache) decorate(client *plex.Client, r q2spot.Reply, requests []
 				a.failed = map[string]time.Time{}
 			}
 		}
-		job := artFetch{key: key, thumb: req.source, client: client}
+		pixels := 64
+		// Search and Cover Flow share the same URI/context cache key.
+		if a.covers && req.row.URI == "album" {
+			pixels = 128
+		}
+		job := artFetch{key: key, thumb: req.source, client: client, pixels: pixels, done: make(chan struct{})}
 		select {
 		case a.jobs <- job:
-			a.pending[key] = true
-			waiting = true
+			a.pending[key] = job.done
+			waiting = job.done
 		default:
 			// Workers are backlogged: a later navigation request may retry.
 		}
 		a.mu.Unlock()
 	}
-	if waiting && r.Status == "" && r.Message == "" {
+	// Cover Flow cannot also request refresh. Give the single worker a
+	// bounded head start on each page, then let it finish in the background.
+	if waiting != nil && r.Message == "covers" {
+		select {
+		case <-waiting:
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+	if waiting != nil && r.Status == "" && r.Message == "" {
 		r.Message = "refresh"
 	}
 	return r

@@ -25,7 +25,7 @@ import (
 	"github.com/lampsonlnguyen/q2-plex/internal/q2spot"
 )
 
-const version = "1.0.2"
+const version = "1.1.0"
 const relayAddr = "127.0.0.1:2328"
 
 type app struct {
@@ -37,6 +37,7 @@ type app struct {
 	manualAddress string
 	queue         playbackQueue
 	art           *artworkCache
+	caps          map[string]bool
 	offline       *offline.Store
 	download      downloadJob
 	ctx           context.Context
@@ -59,7 +60,12 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	art, artErr := newArtworkCache(filepath.Join(*tmp, "q2-plex.art"))
+	rawCaps, _ := os.ReadFile(filepath.Join(*tmp, "q2-addon.caps"))
+	caps := make(map[string]bool)
+	for _, word := range strings.Fields(string(rawCaps)) {
+		caps[word] = true
+	}
+	art, artErr := newArtworkCache(filepath.Join(*tmp, "q2-plex.art"), caps)
 	if artErr != nil {
 		log.Printf("art disabled: %v", artErr)
 	}
@@ -72,7 +78,7 @@ func main() {
 	if syncErr != nil {
 		log.Printf("saved queue unavailable: %v", syncErr)
 	}
-	a := &app{client: cl, art: art, offline: stored, syncer: pSync, diag: &diagnostics{}, diagDir: *dir}
+	a := &app{client: cl, art: art, caps: caps, offline: stored, syncer: pSync, diag: &diagnostics{}, diagDir: *dir}
 	a.loadSavedQueue()
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	a.ctx = ctx
@@ -440,7 +446,7 @@ func (a *app) handle(req q2spot.Request) q2spot.Reply {
 			cursor = req.Args[len(req.Args)-1]
 		}
 		off, err := strconv.Atoi(cursor)
-		if err != nil || off < 0 || off > 100000 {
+		if err != nil || off < 0 || off > 1<<30 {
 			return q2spot.Fail("bad", "Invalid page")
 		}
 		items, more, err := a.client.Items(ctx, req.Op, id, off)
@@ -471,6 +477,9 @@ func (a *app) handle(req q2spot.Request) q2spot.Reply {
 		}
 		if more {
 			r.Cursor = strconv.Itoa(off + len(items))
+		}
+		if len(items) > 0 {
+			a.browseLayout(&r, req.Op, off, len(items))
 		}
 		return a.withArt(r, art)
 	case "playalbum":

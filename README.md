@@ -3,7 +3,7 @@
 
 **Unofficial Plex client** — music-only third-party card app for Shanling Q2 with Q2 Pod firmware. Not developed, sponsored, or endorsed by Plex, Inc. Plex account login and music playback engine were developed referencing Plex’s API [documentation](https://developer.plex.tv/pms/). The app is named **Plex Music** and uses Q2 Pod's native player; it is not the official Plexamp application.
 
-**Current release: v1.0.2.** This visual-only patch adds the Q2 Pod 1.9.6 Home shortcut preview icon while retaining the circular list icons. See [v1.0.2 release notes](docs/RELEASE-v1.0.2.md) for installation and unchanged hardware limitations.
+**[Plex Music v1.1.0](docs/RELEASE-v1.1.0.md)** adds native album Cover Flow on Q2 Pod 2.0.0 and expands artist browsing for large libraries.
 
 More hardware testing is still needed, particularly for uninterrupted full-length playback, Wi-Fi recovery, offline downloads and battery performance. Inspired by Q2 Pod's generic card app API, A4Link/q2-jellyfin (MIT), and the Plex authentication and library APIs. No video playback or video decoding.
 
@@ -16,14 +16,18 @@ More hardware testing is still needed, particularly for uninterrupted full-lengt
 
 ## Artist release browsing
 
-**Artists → [Artist]** lists Plex albums, EPs and singles from the selected music library using the artist's Plex ID, rather than relying on the artist `/children` view, which can omit releases on some Plex servers. Artist pages use Q2 Pod's existing native card-app list UI, click-wheel and touch navigation, pagination and cover handling; no custom screen or audio player is added. If an album belongs to a different *album artist* in Plex metadata, Plex may still exclude it from this artist filter.
+**Artists** browses all artists in the selected Plex music library in Plex sort order. Q2 Pod 2.0.0 loads up to 490 artists in one list. Use Next page and Previous page to move through larger libraries.
+
+**Albums** and **Artists → [Artist]** use the firmware’s native Cover Flow on Q2 Pod 2.0.0. Select a cover to open its tracks. The navigation cards move between groups of 75 releases. Artwork loads in the background, so a placeholder may appear while Plex responds. Firmware without Cover Flow keeps the list view.
+
+The artist filter includes albums, EPs and singles by Plex artist ID. Plex may omit releases credited to another album artist.
 
 ## Included in the first milestone
 - Plex account login using a 4-character PIN on **https://plex.tv/link** and Ed25519-signed device JWT.
 - Saving the device identity and access token on the microSD card; proactive token refresh after five days.
 - Finding a connected Plex Media Server and listing **music** libraries, albums, artists, tracks.
 - Q2 Pod's native list/selection protocol and direct FLAC/MP3 streaming with bounded album queues through a loopback proxy.
-- A 48 MiB Go heap target; server paging is 25 rows per API request. No audio decoding inside this app.
+- A 48 MiB Go heap target; browse replies contain up to 49 artists or 25 albums. No audio decoding inside this app.
 
 ## Credential safety and automated secret scanning
 
@@ -52,7 +56,7 @@ Requires Go 1.22+, Python 3, curl, and an internet connection for the CA bundle.
 ./contrib/shanlingq2/build.sh
 ```
 
-Unzip `dist/q2-plex-v1.0.2.zip` into the **root** of the Q2's microSD card, preserving the hidden `.plex` folder. After replacing an existing version, restart the Q2 so the old executable is not still running. In Q2 Pod select **Streaming → Plex Music**. The app stays in Streaming, as in previous releases.
+Unzip `dist/q2-plex-v1.1.0.zip` into the **root** of the Q2's microSD card, preserving the hidden `.plex` folder. After replacing an existing version, restart the Q2 so the old executable is not still running. In Q2 Pod select **Streaming → Plex Music**. The app stays in Streaming, as in previous releases.
 
 1. Select **Sign In with Plex**.
 2. On your phone open https://plex.tv/link and enter the code shown on the Q2.
@@ -128,7 +132,7 @@ MIT. Source written for this project. Protocol details follow Q2 Pod's public do
 - **Still under Streaming → Plex Music.** Existing audio streaming, native FLAC/MP3 decoding, downloaded music, account login, and `PlexMusic/` storage remain unchanged.
 - **Lower idle overhead:** playback status is checked every **5 seconds** while playing or paused, every **30 seconds** when stopped/idle, and a new queue wakes the status monitor immediately. Unchanged Q2 status files are not re-parsed.
 - **Fewer SD writes:** the last playback bookmark is saved on track/state changes, backwards seeks, or after **30 seconds** of progress instead of approximately every five seconds. The final bookmark is saved during normal Q2 app shutdown. Plex timeline reports are bounded to roughly every **30 seconds** during uninterrupted playback, plus immediate state transitions.
-- **Album art:** one background cover worker instead of two, at most 16 pending artwork requests, bounded temporary cache and failed-request records. Caching remains RAM/temp backed and 64-pixel for list covers.
+- **Album art:** one background cover worker instead of two, up to 75 queued artwork requests, bounded temporary cache and failed-request records. Album thumbnails are 128 pixels on Cover Flow firmware. Other list thumbnails are 64 pixels.
 - **Wi-Fi recovery:** idempotent Plex metadata GETs retry once after transient network/HTTP 429/5xx failures. Interrupted original-quality downloads retry at most twice using safe `.part` file resume. Plex authentication, ratings, and playback-event writes are **not** automatically replayed.
 - **Connection recovery:** startup tries the previously authorized Plex server before discovering through the cloud. If a connection fails, automatic reconnect backs off **30, 60, 120, 240, then 300 seconds maximum**, with a manual **Connection → Reconnect Now** command. There is no continuous server scanning while connected.
 - **UI:** streaming libraries appear first, followed by Offline Music, Downloads, Last Queue, and a compact Connection menu with status/manual server/sign-out. Firmware controls font size; v0.6 does not patch the native theme.

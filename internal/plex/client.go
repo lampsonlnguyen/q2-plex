@@ -29,6 +29,10 @@ const Product = "Q2 Plex"
 const CloudURL = "https://clients.plex.tv"
 const pageSize = 25
 
+// Reserve one Q2SPOT row for navigation in each end page.
+const ArtistPageSize = 49
+const AlbumPageSize = pageSize
+
 type State struct {
 	ClientID    string `json:"clientId"`
 	PrivateKey  string `json:"privateKey"`
@@ -503,10 +507,12 @@ func (c *Client) Libraries(ctx context.Context) ([]Section, error) {
 	return out, nil
 }
 func (c *Client) Items(ctx context.Context, kind, id string, offset int) ([]Item, bool, error) {
+	limit := pageSize
 	var path string
 	switch kind {
 	case "artists":
-		path = "/library/sections/" + url.PathEscape(c.State.LibraryID) + "/all?type=8"
+		limit = ArtistPageSize
+		path = "/library/sections/" + url.PathEscape(c.State.LibraryID) + "/all?type=8&sort=titleSort:asc"
 	case "albums":
 		path = "/library/sections/" + url.PathEscape(c.State.LibraryID) + "/all?type=9"
 	case "artist":
@@ -535,18 +541,28 @@ func (c *Client) Items(ctx context.Context, kind, id string, offset int) ([]Item
 	if !strings.Contains(path, "?") {
 		sep = "?"
 	}
-	path += sep + "X-Plex-Container-Start=" + strconv.Itoa(offset) + "&X-Plex-Container-Size=" + strconv.Itoa(pageSize+1)
-	var result container
-	err := c.Request(ctx, "GET", c.State.ServerURL, path, c.State.ServerToken, nil, &result)
-	if err != nil {
-		return nil, false, err
+	var items []Item
+	for {
+		// Some servers cap a response below the requested size. Fill the
+		// window from totalSize so page offsets remain stable in both directions.
+		query := path + sep + "X-Plex-Container-Start=" + strconv.Itoa(offset+len(items)) +
+			"&X-Plex-Container-Size=" + strconv.Itoa(limit+1-len(items))
+		var result container
+		if err := c.Request(ctx, "GET", c.State.ServerURL, query, c.State.ServerToken, nil, &result); err != nil {
+			return nil, false, err
+		}
+		page := result.MediaContainer.Metadata
+		items = append(items, page...)
+		if len(items) > limit {
+			return items[:limit], true, nil
+		}
+		if len(page) == 0 || offset+len(items) >= result.MediaContainer.TotalSize {
+			return items, false, nil
+		}
+		if len(items) == limit {
+			return items, true, nil
+		}
 	}
-	items := result.MediaContainer.Metadata
-	hasMore := len(items) > pageSize
-	if hasMore {
-		items = items[:pageSize]
-	}
-	return items, hasMore, nil
 }
 func (c *Client) Track(ctx context.Context, id string) (Item, error) {
 	var result container
