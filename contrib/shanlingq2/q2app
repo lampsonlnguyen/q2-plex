@@ -6,3 +6,4 @@ stop=0
 search=Search Plex Music
 more=queue Play Queue
 needs=vault
+relocatable=1

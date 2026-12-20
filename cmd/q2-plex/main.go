@@ -48,7 +48,9 @@ type app struct {
 }
 
 func main() {
+	// The launcher passes the app's folder: .plex, or .q2/apps/plex once Q2 Pod 2.x has moved it.
 	dir := flag.String("dir", "/mnt/mmc/.plex", "card app directory")
+	card := flag.String("card", "/mnt/mmc", "the card's root (favourites and offline music in PlexMusic)")
 	tmp := flag.String("tmp", "/tmp", "firmware runtime directory")
 	flag.Parse()
 	debug.SetMemoryLimit(48 << 20)
@@ -69,7 +71,7 @@ func main() {
 	if artErr != nil {
 		log.Printf("art disabled: %v", artErr)
 	}
-	stored, storeErr := offline.Load(filepath.Join(filepath.Dir(*dir), "PlexMusic"))
+	stored, storeErr := offline.Load(filepath.Join(*card, "PlexMusic"))
 	if storeErr != nil {
 		log.Printf("offline library unavailable: %v", storeErr)
 	}
